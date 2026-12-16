@@ -1,0 +1,9 @@
+/.env
+/.env.*
+!/.env.example
+/backend/api.exe
+/backend/migrate.exe
+/backend/api
+/backend/migrate
+*.test
+coverage.out

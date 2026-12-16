@@ -1,0 +1,163 @@
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"net/mail"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+var (
+	ErrInvalid      = errors.New("invalid account input")
+	ErrUnauthorized = errors.New("invalid credentials")
+	ErrConflict     = errors.New("account already exists")
+)
+
+const (
+	AccessTTL  = 15 * time.Minute
+	RefreshTTL = 7 * 24 * time.Hour
+	GuestTTL   = 24 * time.Hour
+)
+
+type User struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	Role  string `json:"role"`
+}
+
+type Credentials struct {
+	Access, Refresh string
+	ExpiresAt       time.Time
+}
+
+type Repository interface {
+	CreateUser(context.Context, string, string, []byte) (User, error)
+	FindUser(context.Context, string) (User, []byte, error)
+	CreateSession(context.Context, int64, []byte, []byte, time.Time, time.Time) error
+	Rotate(context.Context, []byte, []byte, []byte, time.Time, time.Time) (time.Time, error)
+	UserByAccess(context.Context, []byte, time.Time) (User, error)
+	Revoke(context.Context, []byte, []byte) error
+	CreateGuest(context.Context, []byte, time.Time) error
+	GuestExists(context.Context, []byte, time.Time) (bool, error)
+}
+
+type Service struct {
+	repo      Repository
+	now       func() time.Time
+	dummyHash []byte
+}
+
+func New(repo Repository, now func() time.Time) (*Service, error) {
+	hash, err := bcrypt.GenerateFromPassword([]byte(rand.Text()), 12)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{repo: repo, now: now, dummyHash: hash}, nil
+}
+
+func NormalizeEmail(value string) (string, error) {
+	value = strings.ToLower(strings.TrimSpace(value))
+	a, err := mail.ParseAddress(value)
+	if err != nil || a.Address != value || len(value) > 254 || strings.ContainsAny(value, " \"") {
+		return "", ErrInvalid
+	}
+	for _, r := range value {
+		if r > 127 {
+			return "", ErrInvalid
+		}
+	}
+	return value, nil
+}
+
+func (s *Service) Register(ctx context.Context, name, email, password string) (User, error) {
+	email, err := NormalizeEmail(email)
+	name = strings.TrimSpace(name)
+	if err != nil || name == "" || utf8.RuneCountInString(name) > 100 || utf8.RuneCountInString(password) < 12 || len(password) > 72 {
+		return User{}, ErrInvalid
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	if err != nil {
+		return User{}, err
+	}
+	return s.repo.CreateUser(ctx, name, email, hash)
+}
+
+func (s *Service) Login(ctx context.Context, email, password string) (User, Credentials, error) {
+	email, err := NormalizeEmail(email)
+	if err != nil || len(password) > 72 {
+		return User{}, Credentials{}, ErrUnauthorized
+	}
+	u, hash, err := s.repo.FindUser(ctx, email)
+	if errors.Is(err, ErrUnauthorized) {
+		hash = s.dummyHash
+	} else if err != nil {
+		return User{}, Credentials{}, err
+	}
+	if bcrypt.CompareHashAndPassword(hash, []byte(password)) != nil || err != nil {
+		return User{}, Credentials{}, ErrUnauthorized
+	}
+	now := s.now().UTC()
+	c := Credentials{Access: token(), Refresh: token(), ExpiresAt: now.Add(RefreshTTL)}
+	err = s.repo.CreateSession(ctx, u.ID, digest(c.Access), digest(c.Refresh), now.Add(AccessTTL), c.ExpiresAt)
+	return u, c, err
+}
+
+func (s *Service) Refresh(ctx context.Context, old string) (Credentials, error) {
+	if !validToken(old) {
+		return Credentials{}, ErrUnauthorized
+	}
+	now := s.now().UTC()
+	c := Credentials{Access: token(), Refresh: token()}
+	expires, err := s.repo.Rotate(ctx, digest(old), digest(c.Access), digest(c.Refresh), now, now.Add(AccessTTL))
+	c.ExpiresAt = expires
+	return c, err
+}
+
+func (s *Service) User(ctx context.Context, access string) (User, error) {
+	if !validToken(access) {
+		return User{}, ErrUnauthorized
+	}
+	return s.repo.UserByAccess(ctx, digest(access), s.now().UTC())
+}
+
+func (s *Service) Logout(ctx context.Context, access, refresh string) error {
+	if !validToken(access) && !validToken(refresh) {
+		return nil
+	}
+	return s.repo.Revoke(ctx, digest(access), digest(refresh))
+}
+
+func (s *Service) Guest(ctx context.Context, old string) (string, error) {
+	now := s.now().UTC()
+	if validToken(old) {
+		exists, err := s.repo.GuestExists(ctx, digest(old), now)
+		if exists || err != nil {
+			return "", err
+		}
+	}
+	value := token()
+	return value, s.repo.CreateGuest(ctx, digest(value), now.Add(GuestTTL))
+}
+
+func token() string {
+	var b [32]byte
+	rand.Read(b[:])
+	return base64.RawURLEncoding.EncodeToString(b[:])
+}
+
+func validToken(s string) bool {
+	if len(s) != 43 {
+		return false
+	}
+	_, err := base64.RawURLEncoding.Strict().DecodeString(s)
+	return err == nil
+}
+func digest(s string) []byte { h := sha256.Sum256([]byte(s)); return h[:] }

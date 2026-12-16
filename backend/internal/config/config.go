@@ -1,0 +1,67 @@
+package config
+
+import (
+	"errors"
+	"net"
+	"net/netip"
+	"net/url"
+	"os"
+	"strings"
+)
+
+type Config struct {
+	Address, DSN     string
+	Origins, Proxies []string
+	Secure           bool
+}
+
+func Load() (Config, error) {
+	c := Config{Address: os.Getenv("HTTP_ADDR"), DSN: os.Getenv("DATABASE_DSN"), Secure: true}
+	if c.Address == "" {
+		c.Address = "127.0.0.1:8080"
+	}
+	host, _, err := net.SplitHostPort(c.Address)
+	if err != nil || c.DSN == "" {
+		return c, errors.New("HTTP_ADDR or DATABASE_DSN is invalid")
+	}
+	switch os.Getenv("COOKIE_INSECURE_LOCAL") {
+	case "", "false":
+	case "true":
+		if !loopback(host) {
+			return c, errors.New("insecure cookies require a loopback listener")
+		}
+		c.Secure = false
+	default:
+		return c, errors.New("COOKIE_INSECURE_LOCAL must be true or false")
+	}
+	for _, o := range strings.Fields(os.Getenv("FRONTEND_ORIGINS")) {
+		u, err := url.Parse(o)
+		if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery ||
+			u.Fragment != "" || strings.Contains(o, "#") || (u.Scheme != "https" && !(u.Scheme == "http" && !c.Secure && loopback(u.Hostname()))) {
+			return c, errors.New("invalid FRONTEND_ORIGINS entry")
+		}
+		c.Origins = append(c.Origins, o)
+	}
+	if len(c.Origins) == 0 {
+		return c, errors.New("FRONTEND_ORIGINS is required")
+	}
+	for _, p := range strings.Fields(os.Getenv("TRUSTED_PROXIES")) {
+		prefix, err := netip.ParsePrefix(p)
+		if err != nil || prefix.Bits() == 0 {
+			return c, errors.New("TRUSTED_PROXIES requires explicit CIDRs")
+		}
+		c.Proxies = append(c.Proxies, p)
+	}
+	if !c.Secure && len(c.Proxies) > 0 {
+		return c, errors.New("insecure cookie mode disallows trusted proxies")
+	}
+	return c, nil
+}
+
+func loopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.IsLoopback()
+}

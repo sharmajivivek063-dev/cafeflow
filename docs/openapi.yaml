@@ -1,0 +1,1358 @@
+openapi: "3.1.0"
+info:
+  title: "CafeFlow"
+  version: "0.1.0"
+  description: "M1 backend. Prices are integer INR paise. Mutation requests require an allowed Origin in addition to the CSRF header. See api.md for cookie and client setup."
+servers:
+  - url: "/api/v1"
+paths:
+  "/health/live":
+    get:
+      summary: "Liveness"
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  status:
+                    const: "live"
+                required: ["status"]
+  "/health/ready":
+    get:
+      summary: "MySQL readiness"
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  status:
+                    const: "ready"
+                required: ["status"]
+        "503":
+          description: "Database unavailable"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/menu/categories":
+    get:
+      summary: "List active categories"
+      parameters:
+        - name: "limit"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: "offset"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 0
+            maximum: 10000
+            default: 0
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  items:
+                    type: "array"
+                    items:
+                      "$ref": "#/components/schemas/Category"
+                required: ["items"]
+        "400":
+          description: "Invalid request"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/menu/products":
+    get:
+      summary: "List available products"
+      parameters:
+        - name: "limit"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: "offset"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 0
+            maximum: 10000
+            default: 0
+        - name: "category_id"
+          in: "query"
+          description: "Use 0 for all categories."
+          schema:
+            type: "integer"
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  items:
+                    type: "array"
+                    items:
+                      "$ref": "#/components/schemas/Product"
+                required: ["items"]
+        "400":
+          description: "Invalid request"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/menu/products/{id}":
+    get:
+      summary: "Read available product and its option groups"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+            minimum: 1
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Product"
+        "400":
+          description: "Invalid request"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "Entry not found"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/register":
+    post:
+      summary: "Register customer"
+      parameters:
+        - name: "X-CSRF-Protection"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            const: "1"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Register"
+      responses:
+        "201":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/User"
+        "400":
+          description: "Invalid request"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Role or CSRF check failed"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Conflict"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "413":
+          description: "Request body too large"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "415":
+          description: "Expected application/json"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/login":
+    post:
+      summary: "Login and set session cookies"
+      parameters:
+        - name: "X-CSRF-Protection"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            const: "1"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Login"
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/User"
+        "400":
+          description: "Invalid request"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          description: "Authentication required or credentials rejected"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Role or CSRF check failed"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "413":
+          description: "Request body too large"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "415":
+          description: "Expected application/json"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/refresh":
+    post:
+      summary: "Rotate session cookies using refresh cookie"
+      parameters:
+        - name: "X-CSRF-Protection"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            const: "1"
+      responses:
+        "204":
+          description: "No content"
+        "401":
+          description: "Authentication required or credentials rejected"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Role or CSRF check failed"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/logout":
+    post:
+      summary: "Revoke session and clear cookies"
+      parameters:
+        - name: "X-CSRF-Protection"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            const: "1"
+      responses:
+        "204":
+          description: "No content"
+        "403":
+          description: "Role or CSRF check failed"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/guest":
+    post:
+      summary: "Establish or reuse guest session"
+      parameters:
+        - name: "X-CSRF-Protection"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            const: "1"
+      responses:
+        "204":
+          description: "No content"
+        "403":
+          description: "Role or CSRF check failed"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/me":
+    get:
+      summary: "Read current profile"
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/User"
+        "401":
+          description: "Authentication required or credentials rejected"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/admin/categories":
+    get:
+      summary: "List all categories"
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: "limit"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: "offset"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 0
+            maximum: 10000
+            default: 0
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  items:
+                    type: "array"
+                    items:
+                      "$ref": "#/components/schemas/Category"
+                required: ["items"]
+        "400":
+          description: "Invalid request"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          description: "Authentication required or credentials rejected"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Role or CSRF check failed"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+    post:
+      summary: "Create category"
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: "X-CSRF-Protection"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            const: "1"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/CategoryInput"
+      responses:
+        "201":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Saved"
+        "400":
+          description: "Invalid request"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          description: "Authentication required or credentials rejected"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Role or CSRF check failed"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Conflict"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "413":
+          description: "Request body too large"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "415":
+          description: "Expected application/json"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/admin/categories/{id}":
+    get:
+      summary: "Read category"
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+            minimum: 1
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Category"
+        "400":
+          description: "Invalid request"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          description: "Authentication required or credentials rejected"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Role or CSRF check failed"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "Entry not found"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+    put:
+      summary: "Replace category"
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: "X-CSRF-Protection"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            const: "1"
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/CategoryInput"
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Saved"
+        "400":
+          description: "Invalid request"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          description: "Authentication required or credentials rejected"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Role or CSRF check failed"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "Entry not found"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Conflict"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "413":
+          description: "Request body too large"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "415":
+          description: "Expected application/json"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+    delete:
+      summary: "Delete category"
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: "X-CSRF-Protection"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            const: "1"
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+            minimum: 1
+      responses:
+        "204":
+          description: "No content"
+        "400":
+          description: "Invalid request"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          description: "Authentication required or credentials rejected"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Role or CSRF check failed"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "Entry not found"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Conflict"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/admin/products":
+    get:
+      summary: "List all products"
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: "limit"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: "offset"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 0
+            maximum: 10000
+            default: 0
+        - name: "category_id"
+          in: "query"
+          description: "Use 0 for all categories."
+          schema:
+            type: "integer"
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  items:
+                    type: "array"
+                    items:
+                      "$ref": "#/components/schemas/Product"
+                required: ["items"]
+        "400":
+          description: "Invalid request"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          description: "Authentication required or credentials rejected"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Role or CSRF check failed"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+    post:
+      summary: "Create product"
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: "X-CSRF-Protection"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            const: "1"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ProductInput"
+      responses:
+        "201":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Saved"
+        "400":
+          description: "Invalid request"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          description: "Authentication required or credentials rejected"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Role or CSRF check failed"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Conflict"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "413":
+          description: "Request body too large"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "415":
+          description: "Expected application/json"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/admin/products/{id}":
+    get:
+      summary: "Read product"
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+            minimum: 1
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Product"
+        "400":
+          description: "Invalid request"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          description: "Authentication required or credentials rejected"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Role or CSRF check failed"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "Entry not found"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+    put:
+      summary: "Replace product"
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: "X-CSRF-Protection"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            const: "1"
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ProductInput"
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Saved"
+        "400":
+          description: "Invalid request"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          description: "Authentication required or credentials rejected"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Role or CSRF check failed"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "Entry not found"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Conflict"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "413":
+          description: "Request body too large"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "415":
+          description: "Expected application/json"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+    delete:
+      summary: "Delete product"
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: "X-CSRF-Protection"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            const: "1"
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+            minimum: 1
+      responses:
+        "204":
+          description: "No content"
+        "400":
+          description: "Invalid request"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          description: "Authentication required or credentials rejected"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Role or CSRF check failed"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "Entry not found"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Conflict"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Rate limited"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Internal error"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+components:
+  securitySchemes:
+    sessionCookie:
+      type: "apiKey"
+      in: "cookie"
+      name: "__Host-cafeflow_access"
+      description: "Local insecure mode uses cafeflow_access."
+  schemas:
+    Error:
+      type: "object"
+      properties:
+        error:
+          type: "string"
+        request_id:
+          type: "string"
+          pattern: "^[a-f0-9]{32}$"
+      required: ["error","request_id"]
+    User:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          minimum: 1
+        name:
+          type: "string"
+          maxLength: 100
+        email:
+          type: "string"
+          maxLength: 254
+        role:
+          type: "string"
+          enum: ["customer","staff","admin"]
+      required: ["id","name","email","role"]
+    Login:
+      type: "object"
+      properties:
+        email:
+          type: "string"
+          maxLength: 254
+          format: "email"
+        password:
+          type: "string"
+          maxLength: 72
+          writeOnly: true
+      required: ["email","password"]
+      additionalProperties: false
+    Register:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+          maxLength: 100
+          minLength: 1
+        email:
+          type: "string"
+          maxLength: 254
+          format: "email"
+        password:
+          type: "string"
+          maxLength: 72
+          writeOnly: true
+          minLength: 12
+          description: "Maximum 72 UTF-8 bytes."
+      required: ["name","email","password"]
+      additionalProperties: false
+    CategoryInput:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+          maxLength: 100
+          minLength: 1
+        sort_order:
+          type: "integer"
+          minimum: 0
+          maximum: 1000000
+        is_active:
+          type: "boolean"
+      required: ["name"]
+      additionalProperties: false
+    Category:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          minimum: 1
+        name:
+          type: "string"
+          maxLength: 100
+          minLength: 1
+        sort_order:
+          type: "integer"
+          minimum: 0
+          maximum: 1000000
+        is_active:
+          type: "boolean"
+      required: ["id","name","sort_order","is_active"]
+    ProductInput:
+      type: "object"
+      properties:
+        category_id:
+          type: "integer"
+          minimum: 1
+        name:
+          type: "string"
+          maxLength: 100
+          minLength: 1
+        description:
+          type: "string"
+          maxLength: 2000
+        base_price_paise:
+          type: "integer"
+          minimum: 0
+          maximum: 1000000000
+        is_available:
+          type: "boolean"
+        options:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/OptionInput"
+          maxItems: 12
+      required: ["category_id","name","base_price_paise"]
+      additionalProperties: false
+    Product:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          minimum: 1
+        category_id:
+          type: "integer"
+          minimum: 1
+        name:
+          type: "string"
+          maxLength: 100
+          minLength: 1
+        description:
+          type: "string"
+          maxLength: 2000
+        base_price_paise:
+          type: "integer"
+          minimum: 0
+          maximum: 1000000000
+        is_available:
+          type: "boolean"
+        options:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Option"
+      required: ["id","category_id","name","description","base_price_paise","is_available"]
+    Option:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          minimum: 1
+        name:
+          type: "string"
+          maxLength: 100
+          minLength: 1
+        min_select:
+          type: "integer"
+          minimum: 0
+          maximum: 24
+        max_select:
+          type: "integer"
+          minimum: 1
+          maximum: 24
+        values:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Value"
+      required: ["id","name","min_select","max_select","values"]
+    OptionInput:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+          maxLength: 100
+          minLength: 1
+        min_select:
+          type: "integer"
+          minimum: 0
+          maximum: 24
+        max_select:
+          type: "integer"
+          minimum: 1
+          maximum: 24
+        values:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/ValueInput"
+          minItems: 1
+          maxItems: 24
+      required: ["name","max_select","values"]
+      additionalProperties: false
+      description: "min_select ≤ max_select ≤ number of values."
+    Value:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          minimum: 1
+        name:
+          type: "string"
+          maxLength: 100
+          minLength: 1
+        price_delta_paise:
+          type: "integer"
+          minimum: 0
+          maximum: 1000000000
+      required: ["id","name","price_delta_paise"]
+    ValueInput:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+          maxLength: 100
+          minLength: 1
+        price_delta_paise:
+          type: "integer"
+          minimum: 0
+          maximum: 1000000000
+      required: ["name"]
+      additionalProperties: false
+    Saved:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          minimum: 1
+      required: ["id"]

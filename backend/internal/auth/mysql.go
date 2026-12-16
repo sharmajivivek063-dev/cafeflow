@@ -1,0 +1,83 @@
+package auth
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	driver "github.com/go-sql-driver/mysql"
+)
+
+type SQLRepository struct{ DB *sql.DB }
+
+func (r SQLRepository) CreateUser(ctx context.Context, name, email string, hash []byte) (User, error) {
+	result, err := r.DB.ExecContext(ctx, "INSERT INTO users (name,email,password_hash) VALUES (?,?,?)", name, email, hash)
+	if err != nil {
+		var mysqlErr *driver.MySQLError
+		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+			return User{}, ErrConflict
+		}
+		return User{}, err
+	}
+	id, err := result.LastInsertId()
+	return User{ID: id, Name: name, Email: email, Role: "customer"}, err
+}
+
+func (r SQLRepository) FindUser(ctx context.Context, email string) (User, []byte, error) {
+	var u User
+	var hash []byte
+	err := r.DB.QueryRowContext(ctx, "SELECT id,name,email,role,password_hash FROM users WHERE email=?", email).
+		Scan(&u.ID, &u.Name, &u.Email, &u.Role, &hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrUnauthorized
+	}
+	return u, hash, err
+}
+func (r SQLRepository) CreateSession(ctx context.Context, id int64, access, refresh []byte, accessUntil, refreshUntil time.Time) error {
+	_, err := r.DB.ExecContext(ctx, "INSERT INTO sessions (user_id,access_hash,refresh_hash,access_until,refresh_until) VALUES (?,?,?,?,?)", id, access, refresh, accessUntil, refreshUntil)
+	return err
+}
+func (r SQLRepository) Rotate(ctx context.Context, old, access, refresh []byte, now, until time.Time) (time.Time, error) {
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer tx.Rollback()
+	var expires time.Time
+	var id int64
+	err = tx.QueryRowContext(ctx, "SELECT id,refresh_until FROM sessions WHERE refresh_hash=? AND refresh_until>? FOR UPDATE", old, now).Scan(&id, &expires)
+	if errors.Is(err, sql.ErrNoRows) {
+		return expires, ErrUnauthorized
+	}
+	if err != nil {
+		return expires, err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE sessions SET access_hash=?,refresh_hash=?,access_until=? WHERE id=?", access, refresh, until, id)
+	if err != nil {
+		return expires, err
+	}
+	return expires, tx.Commit()
+}
+func (r SQLRepository) UserByAccess(ctx context.Context, access []byte, now time.Time) (User, error) {
+	var u User
+	err := r.DB.QueryRowContext(ctx, `SELECT u.id,u.name,u.email,u.role FROM sessions s JOIN users u ON u.id=s.user_id
+ WHERE s.access_hash=? AND s.access_until>? AND s.refresh_until>?`, access, now, now).Scan(&u.ID, &u.Name, &u.Email, &u.Role)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrUnauthorized
+	}
+	return u, err
+}
+func (r SQLRepository) Revoke(ctx context.Context, access, refresh []byte) error {
+	_, err := r.DB.ExecContext(ctx, "DELETE FROM sessions WHERE access_hash=? OR refresh_hash=?", access, refresh)
+	return err
+}
+func (r SQLRepository) CreateGuest(ctx context.Context, hash []byte, expires time.Time) error {
+	_, err := r.DB.ExecContext(ctx, "INSERT INTO guest_sessions (token_hash,expires_at) VALUES (?,?)", hash, expires)
+	return err
+}
+func (r SQLRepository) GuestExists(ctx context.Context, hash []byte, now time.Time) (bool, error) {
+	var exists bool
+	err := r.DB.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM guest_sessions WHERE token_hash=? AND expires_at>?)", hash, now).Scan(&exists)
+	return exists, err
+}

@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-sql-driver/mysql v1.11.0
+	github.com/joho/godotenv v1.5.1
 	github.com/pressly/goose/v3 v3.30.2
 	golang.org/x/crypto v0.62.0
 )

@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	"cafeflow/internal/config"
 	"cafeflow/internal/platform/mysql"
 	"cafeflow/migrations"
 )
@@ -21,6 +22,9 @@ func main() {
 }
 
 func run(ctx context.Context) error {
+	if err := config.LoadLocalEnv(); err != nil {
+		return err
+	}
 	db, err := mysql.Open(os.Getenv("DATABASE_DSN"))
 	if err != nil {
 		return err

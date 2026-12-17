@@ -7,7 +7,18 @@ import (
 	"net/url"
 	"os"
 	"strings"
+
+	"github.com/joho/godotenv"
 )
+
+// LoadLocalEnv reads the repository's local configuration when launched from backend.
+// Environment variables already set by the caller take precedence.
+func LoadLocalEnv() error {
+	if err := godotenv.Load("../.env"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New("could not load local .env")
+	}
+	return nil
+}
 
 type Config struct {
 	Address, DSN     string
@@ -16,6 +27,9 @@ type Config struct {
 }
 
 func Load() (Config, error) {
+	if err := LoadLocalEnv(); err != nil {
+		return Config{}, err
+	}
 	c := Config{Address: os.Getenv("HTTP_ADDR"), DSN: os.Getenv("DATABASE_DSN"), Secure: true}
 	if c.Address == "" {
 		c.Address = "127.0.0.1:8080"

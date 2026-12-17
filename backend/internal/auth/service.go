@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
+	"log"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -61,7 +61,7 @@ type Service struct {
 	now       func() time.Time
 	dummyHash []byte
 }
-
+// New creates a new authentication service.
 func New(repo Repository, now func() time.Time) (*Service, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(rand.Text()), 12)
 	if err != nil {
@@ -70,12 +70,15 @@ func New(repo Repository, now func() time.Time) (*Service, error) {
 	return &Service{repo: repo, now: now, dummyHash: hash}, nil
 }
 
+// NormalizeEmail normalizes an email address by trimming whitespace, converting to lowercase, and validating the format.
 func NormalizeEmail(value string) (string, error) {
 	value = strings.ToLower(strings.TrimSpace(value))
 	a, err := mail.ParseAddress(value)
 	if err != nil || a.Address != value || len(value) > 254 || strings.ContainsAny(value, " \"") {
 		return "", ErrInvalid
 	}
+	log.Printf("Normalized email: %s", value)
+
 	for _, r := range value {
 		if r > 127 {
 			return "", ErrInvalid
@@ -83,7 +86,7 @@ func NormalizeEmail(value string) (string, error) {
 	}
 	return value, nil
 }
-
+// Register registers a new user with the given name, email, and password. It returns the created user or an error if registration fails.
 func (s *Service) Register(ctx context.Context, name, email, password string) (User, error) {
 	email, err := NormalizeEmail(email)
 	name = strings.TrimSpace(name)
@@ -102,11 +105,13 @@ func (s *Service) Register(ctx context.Context, name, email, password string) (U
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
 	if err != nil {
+		log.Printf("Error generating password hash in auth/service.go: %v", err)
 		return User{}, err
 	}
 	return s.repo.CreateUser(ctx, name, email, hash)
 }
 
+// Login authenticates a user with the given email and password. It returns the authenticated user and credentials or an error if authentication fails.
 func (s *Service) Login(ctx context.Context, email, password string) (User, Credentials, error) {
 	email, err := NormalizeEmail(email)
 	if err != nil || len(password) > 72 {
@@ -127,6 +132,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (User, Cred
 	return u, c, err
 }
 
+// Refresh refreshes the user's session using the provided refresh token. It returns new credentials or an error if the refresh fails.
 func (s *Service) Refresh(ctx context.Context, old string) (Credentials, error) {
 	if !validToken(old) {
 		return Credentials{}, ErrUnauthorized
@@ -138,6 +144,7 @@ func (s *Service) Refresh(ctx context.Context, old string) (Credentials, error) 
 	return c, err
 }
 
+// It retrieves the user associated with the provided access token. It returns the user or an error if the token is invalid or expired.
 func (s *Service) User(ctx context.Context, access string) (User, error) {
 	if !validToken(access) {
 		return User{}, ErrUnauthorized
@@ -145,6 +152,7 @@ func (s *Service) User(ctx context.Context, access string) (User, error) {
 	return s.repo.UserByAccess(ctx, digest(access), s.now().UTC())
 }
 
+// Logout revokes the user's session associated with the provided access and refresh tokens. It returns an error if the revocation fails.
 func (s *Service) Logout(ctx context.Context, access, refresh string) error {
 	if !validToken(access) && !validToken(refresh) {
 		return nil
@@ -152,6 +160,7 @@ func (s *Service) Logout(ctx context.Context, access, refresh string) error {
 	return s.repo.Revoke(ctx, digest(access), digest(refresh))
 }
 
+// Guest creates a new guest session with a unique token. If an old token is provided, it checks for its existence and returns an error if it exists or if there is an issue checking its existence.
 func (s *Service) Guest(ctx context.Context, old string) (string, error) {
 	now := s.now().UTC()
 	if validToken(old) {
@@ -164,12 +173,14 @@ func (s *Service) Guest(ctx context.Context, old string) (string, error) {
 	return value, s.repo.CreateGuest(ctx, digest(value), now.Add(GuestTTL))
 }
 
+// token generates a new random token encoded in base64 URL format.
 func token() string {
 	var b [32]byte
 	rand.Read(b[:])
 	return base64.RawURLEncoding.EncodeToString(b[:])
 }
 
+// validToken checks if the provided token string is a valid base64 URL-encoded string of the expected length (43 characters).
 func validToken(s string) bool {
 	if len(s) != 43 {
 		return false
@@ -177,4 +188,6 @@ func validToken(s string) bool {
 	_, err := base64.RawURLEncoding.Strict().DecodeString(s)
 	return err == nil
 }
+
+// digest computes the (SHA-256 hash) of the provided string and returns it as a byte slice.
 func digest(s string) []byte { h := sha256.Sum256([]byte(s)); return h[:] }

@@ -7,3 +7,16 @@ variables:
   password: ""
   category_id: ""
   product_id: ""
+scripts:
+  - type: beforeRequest
+    language: text/javascript
+    code: |-
+      const method = pm.request.method;
+      const apiBase = pm.variables.replaceIn('{{base_url}}').replace(/\/+$/, '');
+      const requestUrl = pm.variables.replaceIn(pm.request.url.toString());
+      const isWrite = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
+      if (isWrite && requestUrl.startsWith(apiBase + '/')) {
+        const origin = pm.variables.replaceIn('{{origin}}');
+        pm.request.headers.upsert({ key: 'Origin', value: origin });
+        pm.request.headers.upsert({ key: 'X-CSRF-Protection', value: '1' });
+      }

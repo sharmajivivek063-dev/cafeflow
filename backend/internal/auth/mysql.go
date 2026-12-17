@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"time"
-
+	"log"
 	driver "github.com/go-sql-driver/mysql"
 )
 
@@ -14,6 +14,7 @@ type SQLRepository struct{ DB *sql.DB }
 func (r SQLRepository) CreateUser(ctx context.Context, name, email string, hash []byte) (User, error) {
 	result, err := r.DB.ExecContext(ctx, "INSERT INTO users (name,email,password_hash) VALUES (?,?,?)", name, email, hash)
 	if err != nil {
+		log.Printf("CreateUser in auth/mysql.go: %v", err)
 		var mysqlErr *driver.MySQLError
 		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
 			return User{}, ErrConflict
@@ -32,10 +33,12 @@ func (r SQLRepository) FindUser(ctx context.Context, email string) (User, []byte
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrUnauthorized
 	}
+	log.Printf("FindUser in auth/mysql.go: %v", err)
 	return u, hash, err
 }
 func (r SQLRepository) CreateSession(ctx context.Context, id int64, access, refresh []byte, accessUntil, refreshUntil time.Time) error {
 	_, err := r.DB.ExecContext(ctx, "INSERT INTO sessions (user_id,access_hash,refresh_hash,access_until,refresh_until) VALUES (?,?,?,?,?)", id, access, refresh, accessUntil, refreshUntil)
+	log.Printf("CreateSession in auth/mysql.go: %v", err)
 	return err
 }
 func (r SQLRepository) Rotate(ctx context.Context, old, access, refresh []byte, now, until time.Time) (time.Time, error) {
@@ -51,6 +54,7 @@ func (r SQLRepository) Rotate(ctx context.Context, old, access, refresh []byte, 
 		return expires, ErrUnauthorized
 	}
 	if err != nil {
+		log.Printf("error in session rotation in auth/mysql.go: %v", err)
 		return expires, err
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE sessions SET access_hash=?,refresh_hash=?,access_until=? WHERE id=?", access, refresh, until, id)
@@ -66,18 +70,22 @@ func (r SQLRepository) UserByAccess(ctx context.Context, access []byte, now time
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrUnauthorized
 	}
+	log.Printf("UserByAccess in auth/mysql.go: %v", err)
 	return u, err
 }
 func (r SQLRepository) Revoke(ctx context.Context, access, refresh []byte) error {
 	_, err := r.DB.ExecContext(ctx, "DELETE FROM sessions WHERE access_hash=? OR refresh_hash=?", access, refresh)
+	log.Printf("Revoke session in auth/mysql.go: %v", err)
 	return err
 }
 func (r SQLRepository) CreateGuest(ctx context.Context, hash []byte, expires time.Time) error {
 	_, err := r.DB.ExecContext(ctx, "INSERT INTO guest_sessions (token_hash,expires_at) VALUES (?,?)", hash, expires)
+	log.Printf("CreateGuest session in auth/mysql.go: %v", err)
 	return err
 }
 func (r SQLRepository) GuestExists(ctx context.Context, hash []byte, now time.Time) (bool, error) {
 	var exists bool
 	err := r.DB.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM guest_sessions WHERE token_hash=? AND expires_at>?)", hash, now).Scan(&exists)
+	log.Printf("Guest session exists in auth/mysql.go: %v", err)
 	return exists, err
 }

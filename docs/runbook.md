@@ -21,7 +21,7 @@ Use the local **CafeFlow M1** collection. Set `base_url` to `http://localhost:80
 3. Run **GET products** or **GET categories** to find existing records. Set `product_id` or `category_id` manually when working with an existing record.
 4. Creating a category or product automatically saves its returned ID. **POST products** uses the saved `category_id` in its JSON body. The detail, update, and delete URLs use the saved IDs. Check the ID before updating or deleting. Edit the example request bodies with the values you want to save. Invalid values return a `fields` map.
 
-For a manually created request, set `Origin` to the configured frontend origin and `X-CSRF-Protection` to `1` on login and admin mutations. Set `Content-Type: application/json` for JSON bodies. This CSRF check uses request headers. A `csrf_forbidden` response identifies the failed header check in `detail`. A `401 unauthorized` points to credentials or the session cookie. A `403 forbidden` on an admin route points to the account role.
+The collection adds `Origin` and `X-CSRF-Protection: 1` before sending write requests to `base_url`. Open a saved request in the collection or save a new request under **CafeFlow M1** to use that script. Standalone requests need those headers entered in the Headers tab. Set `Content-Type: application/json` for JSON bodies. A `csrf_forbidden` response identifies the failed header check in `detail`. A `401 unauthorized` points to credentials or the session cookie. A `403 forbidden` on an admin route points to the account role.
 
 ## Database and migration incidents
 

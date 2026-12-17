@@ -15,17 +15,21 @@ const categoryFields = "id,name,sort_order,is_active"
 
 type scanner interface{ Scan(...any) error }
 
+// scanCategory scans a single row into a Category struct and returns any error encountered during scanning.
 func scanCategory(row scanner) (Category, error) {
 	var c Category
 	err := row.Scan(&c.ID, &c.Name, &c.SortOrder, &c.Active)
 	return c, mapError(err)
 }
+
+// scanProduct scans a single row into a Product struct and returns any error encountered during scanning.
 func scanProduct(row scanner) (Product, error) {
 	var p Product
 	err := row.Scan(&p.ID, &p.CategoryID, &p.Name, &p.Description, &p.Price, &p.Available)
 	return p, mapError(err)
 }
 
+//
 func (r SQLRepository) Categories(ctx context.Context, admin bool, p Page) ([]Category, error) {
 	rows, err := r.DB.QueryContext(ctx, "SELECT "+categoryFields+" FROM categories WHERE (? OR is_active=1) ORDER BY sort_order,id LIMIT ? OFFSET ?", admin, p.Limit, p.Offset)
 	if err != nil {
@@ -42,6 +46,7 @@ func (r SQLRepository) Categories(ctx context.Context, admin bool, p Page) ([]Ca
 	}
 	return result, rows.Err()
 }
+//
 func (r SQLRepository) Category(ctx context.Context, admin bool, id int64) (Category, error) {
 	return scanCategory(r.DB.QueryRowContext(ctx, "SELECT "+categoryFields+" FROM categories WHERE id=? AND (? OR is_active=1)", id, admin))
 }

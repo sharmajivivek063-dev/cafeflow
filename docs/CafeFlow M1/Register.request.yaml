@@ -1,0 +1,17 @@
+$kind: http-request
+description: Use a plain ASCII email address and a password of at least 12 characters and at most 72 UTF-8 bytes. HTTP 400 field errors explain invalid input. HTTP 409 means the email is already registered.
+url: "{{base_url}}/auth/register"
+method: POST
+headers:
+  Origin: "{{origin}}"
+  X-CSRF-Protection: "1"
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Example Customer",
+      "email": "{{email}}",
+      "password": "{{password}}"
+    }
+order: 6000

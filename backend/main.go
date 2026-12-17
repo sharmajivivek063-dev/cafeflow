@@ -23,7 +23,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, log); err != nil {
-		log.Error("api stopped", "error", err)
+		log.Error("CafeFlow could not run", "error", err)
 		os.Exit(1)
 	}
 }
@@ -51,7 +51,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 		WriteTimeout: 12 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	done := make(chan error, 1)
 	go func() { done <- server.ListenAndServe() }()
-	log.Info("api starting", "address", cfg.Address)
+	log.Info("Starting the CafeFlow API", "address", cfg.Address)
 	select {
 	case err := <-done:
 		if !errors.Is(err, http.ErrServerClosed) {

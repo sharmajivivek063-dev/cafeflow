@@ -1,0 +1,16 @@
+$kind: http-request
+url: "{{base_url}}/admin/categories/{{category_id}}"
+method: PUT
+headers:
+  Origin: "{{origin}}"
+  X-CSRF-Protection: "1"
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Coffee",
+      "sort_order": 10,
+      "is_active": true
+    }
+order: 15000

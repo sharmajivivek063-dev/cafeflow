@@ -1,0 +1,26 @@
+$kind: http-request
+url: "{{base_url}}/admin/categories"
+method: POST
+headers:
+  Origin: "{{origin}}"
+  X-CSRF-Protection: "1"
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Coffee",
+      "sort_order": 10,
+      "is_active": true
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.response.code === 201) {
+        const { id } = pm.response.json();
+        if (Number.isSafeInteger(id) && id > 0) {
+          pm.collectionVariables.set('category_id', String(id));
+        }
+      }
+order: 13000

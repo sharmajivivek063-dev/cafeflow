@@ -15,6 +15,7 @@ import (
 
 	"cafeflow/internal/auth"
 	"cafeflow/internal/catalog"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -101,14 +102,14 @@ func (a *API) request(c *gin.Context) {
 	c.Request = c.Request.WithContext(ctx)
 	defer func() {
 		if recover() != nil {
-			a.log.Error("request panic", "request_id", id)
+			a.log.Error("Unexpected panic while handling a request", "request_id", id)
 			if !c.Writer.Written() {
 				fail(c, 500, "internal_error")
 			} else {
 				c.Abort()
 			}
 		}
-		a.log.Info("http request", "request_id", id, "route", c.FullPath(), "method", c.Request.Method,
+		a.log.Info("HTTP request finished", "request_id", id, "route", c.FullPath(), "method", c.Request.Method,
 			"status", c.Writer.Status(), "duration_ms", time.Since(start).Milliseconds())
 	}()
 	c.Next()
@@ -145,12 +146,22 @@ func (a *API) browser(c *gin.Context) {
 	case http.MethodGet, http.MethodHead:
 		c.Next()
 	default:
-		if !allowed || c.GetHeader("X-CSRF-Protection") != "1" {
-			fail(c, 403, "csrf_forbidden")
+		if !allowed {
+			failCSRF(c, "Set Origin to an allowed frontend origin.")
+			return
+		}
+		if c.GetHeader("X-CSRF-Protection") != "1" {
+			failCSRF(c, "Set X-CSRF-Protection to 1.")
 			return
 		}
 		c.Next()
 	}
+}
+
+func failCSRF(c *gin.Context, detail string) {
+	c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+		"error": "csrf_forbidden", "detail": detail, "request_id": c.GetString("request_id"),
+	})
 }
 
 func fail(c *gin.Context, status int, code string) {
@@ -161,7 +172,12 @@ func (a *API) handle(c *gin.Context, err error) bool {
 	if err == nil {
 		return false
 	}
+	var fields catalog.FieldErrors
 	switch {
+	case errors.As(err, &fields):
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{
+			"error": "invalid_input", "fields": fields, "request_id": c.GetString("request_id"),
+		})
 	case errors.Is(err, auth.ErrInvalid), errors.Is(err, catalog.ErrInvalid):
 		fail(c, 400, "invalid_input")
 	case errors.Is(err, auth.ErrUnauthorized):
@@ -171,7 +187,7 @@ func (a *API) handle(c *gin.Context, err error) bool {
 	case errors.Is(err, catalog.ErrMissing):
 		fail(c, 404, "not_found")
 	default:
-		a.log.Error("request failed", "request_id", c.GetString("request_id"), "error_type", errorType(err))
+		a.log.Error("Could not complete the HTTP request", "request_id", c.GetString("request_id"), "error_type", errorType(err))
 		fail(c, 500, "internal_error")
 	}
 	return true

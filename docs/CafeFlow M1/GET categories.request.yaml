@@ -1,0 +1,4 @@
+$kind: http-request
+url: "{{base_url}}/admin/categories"
+method: GET
+order: 12000

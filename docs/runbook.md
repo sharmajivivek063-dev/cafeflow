@@ -12,6 +12,17 @@ UPDATE users SET role = 'admin' WHERE id = ? AND role = 'customer';
 
 Login normally. Privileged requests use the current role from MySQL. To revoke a compromised user, remove their rows from `sessions` using the verified user ID and follow the operator identity-recovery process.
 
+## Postman admin requests
+
+Use the local **CafeFlow M1** collection. Set `base_url` to `http://localhost:8080/api/v1` and `origin` to the exact value in `FRONTEND_ORIGINS`, typically `http://localhost:5173`. Keep the credentials in local Postman variables.
+
+1. Run **Login** with your provisioned admin account. Keep Postman's cookie jar enabled and use the same hostname for login and admin requests.
+2. Run **Profile** and confirm the response has `"role": "admin"`.
+3. Run **GET products** or **GET categories** to find existing records. Set `product_id` or `category_id` manually when working with an existing record.
+4. Creating a category or product automatically saves its returned ID. **POST products** uses the saved `category_id` in its JSON body. The detail, update, and delete URLs use the saved IDs. Check the ID before updating or deleting. Edit the example request bodies with the values you want to save. Invalid values return a `fields` map.
+
+For a manually created request, set `Origin` to the configured frontend origin and `X-CSRF-Protection` to `1` on login and admin mutations. Set `Content-Type: application/json` for JSON bodies. This CSRF check uses request headers. A `csrf_forbidden` response identifies the failed header check in `detail`. A `401 unauthorized` points to credentials or the session cookie. A `403 forbidden` on an admin route points to the account role.
+
 ## Database and migration incidents
 
 Use separate deployment and API database principals. Grant DDL and Goose locking privileges to the migration principal. The API uses scoped access to catalog, identity, session and audit tables. Configure verified MySQL TLS for off-host connections. Keep migrations out of API startup and apply them before serving the new application.

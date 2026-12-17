@@ -38,6 +38,13 @@ type Credentials struct {
 	ExpiresAt       time.Time
 }
 
+type RegistrationError struct {
+	Fields map[string]string
+}
+
+func (e *RegistrationError) Error() string { return ErrInvalid.Error() }
+func (e *RegistrationError) Unwrap() error { return ErrInvalid }
+
 type Repository interface {
 	CreateUser(context.Context, string, string, []byte) (User, error)
 	FindUser(context.Context, string) (User, []byte, error)
@@ -80,8 +87,18 @@ func NormalizeEmail(value string) (string, error) {
 func (s *Service) Register(ctx context.Context, name, email, password string) (User, error) {
 	email, err := NormalizeEmail(email)
 	name = strings.TrimSpace(name)
-	if err != nil || name == "" || utf8.RuneCountInString(name) > 100 || utf8.RuneCountInString(password) < 12 || len(password) > 72 {
-		return User{}, ErrInvalid
+	fields := make(map[string]string)
+	if err != nil {
+		fields["email"] = "Enter a valid email address like name@example.com. Use ASCII characters, no display name, and at most 254 characters."
+	}
+	if name == "" || utf8.RuneCountInString(name) > 100 {
+		fields["name"] = "Enter a name between 1 and 100 characters."
+	}
+	if utf8.RuneCountInString(password) < 12 || len(password) > 72 {
+		fields["password"] = "Use at least 12 characters and at most 72 UTF-8 bytes. A passphrase is allowed."
+	}
+	if len(fields) > 0 {
+		return User{}, &RegistrationError{Fields: fields}
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
 	if err != nil {

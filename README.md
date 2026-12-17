@@ -21,7 +21,7 @@ Load [demo catalog data](backend/seeds/demo.sql) using a MySQL client connected 
 ## API
 
 - Contract and frontend integration details are in [OpenAPI](docs/openapi.yaml) and [API notes](docs/api.md).
-- Import [the Postman collection](docs/CafeFlow.postman_collection.json) to exercise the local API.
+- Open the [CafeFlow M1 Postman collection](docs/CafeFlow%20M1) to exercise the local API. See the [Postman setup](docs/runbook.md#postman-admin-requests).
 - See the [architecture decisions](docs/architecture.md), [threat model](docs/security.md), and [operator runbook](docs/runbook.md).
 
 ## Verify locally

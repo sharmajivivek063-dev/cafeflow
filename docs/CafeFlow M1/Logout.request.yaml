@@ -1,0 +1,7 @@
+$kind: http-request
+url: "{{base_url}}/auth/logout"
+method: POST
+headers:
+  Origin: "{{origin}}"
+  X-CSRF-Protection: "1"
+order: 10000

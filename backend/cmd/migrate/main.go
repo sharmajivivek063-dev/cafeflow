@@ -15,10 +15,10 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if err := run(ctx); err != nil {
-		slog.Error("migration failed", "error", err)
+		slog.Error("Could not apply database migrations", "error", err)
 		os.Exit(1)
 	}
-	slog.Info("migrations applied")
+	slog.Info("Database schema is up to date")
 }
 
 func run(ctx context.Context) error {

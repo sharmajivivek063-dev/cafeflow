@@ -1,0 +1,9 @@
+$kind: collection
+description: Set local email and password variables and use the cookie jar. Set origin to the exact value configured in FRONTEND_ORIGINS. Run Login then Profile and confirm the admin role before calling the admin API.
+variables:
+  base_url: http://localhost:8080/api/v1
+  origin: http://localhost:5173
+  email: ""
+  password: ""
+  category_id: ""
+  product_id: ""

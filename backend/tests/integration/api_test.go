@@ -62,7 +62,16 @@ func TestMySQLAPI(t *testing.T) {
 		t.Fatal("allowed preflight omitted CORS")
 	}
 	status(t, h.request("OPTIONS", "/auth/login", "", "https://evil.example", "", nil), 403)
-	status(t, h.request("POST", "/auth/guest", "", origin, "", nil), 403)
+	missingHeader := h.request("POST", "/auth/guest", "", origin, "", nil)
+	status(t, missingHeader, 403)
+	if !strings.Contains(missingHeader.Body.String(), "Set X-CSRF-Protection to 1.") {
+		t.Fatal("CSRF response did not identify the missing protection header")
+	}
+	badOrigin := h.request("POST", "/auth/guest", "", "https://wrong.example", "1", nil)
+	status(t, badOrigin, 403)
+	if !strings.Contains(badOrigin.Body.String(), "Set Origin to an allowed frontend origin.") {
+		t.Fatal("CSRF response did not identify the disallowed origin")
+	}
 	status(t, h.request("POST", "/auth/guest", "", "https://evil.example", "1", nil), 403)
 
 	suffix := strings.ToLower(rand.Text())
@@ -74,9 +83,20 @@ func TestMySQLAPI(t *testing.T) {
 		return fmt.Sprintf(`{"email":%q,"password":%q,"name":%q}`, email, password, name)
 	}
 	h.call("POST", "/auth/register", strings.TrimSuffix(account(adminEmail, "Sample Admin"), "}")+`,"role":"admin"}`, 400, nil)
+	var invalid struct{ Fields map[string]string }
+	read(t, h.call("POST", "/auth/register", `{"name":"","email":"invalid","password":"short"}`, 400, nil), &invalid)
+	if invalid.Fields["name"] == "" || !strings.Contains(invalid.Fields["email"], "name@example.com") ||
+		!strings.Contains(invalid.Fields["password"], "12 characters") {
+		t.Fatalf("missing registration guidance: %v", invalid.Fields)
+	}
 	h.call("POST", "/auth/register", account(adminEmail, "Sample Admin"), 201, nil)
 	h.call("POST", "/auth/register", account(customerEmail, "Sample Customer"), 201, nil)
-	h.call("POST", "/auth/register", account(customerEmail, "Duplicate"), 409, nil)
+	duplicate := strings.ReplaceAll(account(strings.ToUpper(customerEmail), "Duplicate"), password, "different test password")
+	var conflict struct{ Detail string }
+	read(t, h.call("POST", "/auth/register", duplicate, 409, nil), &conflict)
+	if !strings.Contains(conflict.Detail, "already registered") {
+		t.Fatal("duplicate registration did not explain the conflict")
+	}
 	h.call("POST", "/auth/login", credentials("x'OR'1'='1@example.test"), 401, nil)
 	if _, err := db.ExecContext(ctx, "UPDATE users SET role='admin' WHERE email=?", adminEmail); err != nil {
 		t.Fatal(err)
@@ -93,8 +113,8 @@ func TestMySQLAPI(t *testing.T) {
 	}
 	var customerProfile auth.User
 	read(t, h.call("GET", "/me?user_id=1", "", 200, customer), &customerProfile)
-	if customerProfile.Email != customerEmail || customerProfile.Role != "customer" {
-		t.Fatal("profile escaped current principal")
+	if customerProfile.Email != customerEmail || customerProfile.Role != "customer" || customerProfile.Name != "Sample Customer" {
+		t.Fatal("profile did not match the original registered account")
 	}
 	h.call("GET", "/admin/products", "", 401, nil)
 	h.call("POST", "/admin/categories", `{"name":"Forbidden"}`, 403, customer)
@@ -112,9 +132,17 @@ func TestMySQLAPI(t *testing.T) {
 	productBody := fmt.Sprintf(`{"category_id":%d,"name":"Filter Coffee","description":"Sample","base_price_paise":6500,"is_available":true,
  "options":[{"name":"Size","min_select":1,"max_select":1,"values":[{"name":"Regular","price_delta_paise":0}]}]}`, cat.ID)
 	var product struct{ ID int64 }
-	h.call("POST", "/admin/products", strings.Replace(productBody, `"max_select":1`, `"max_select":2`, 1), 400, admin)
+	var optionError struct{ Fields map[string]string }
+	read(t, h.call("POST", "/admin/products", strings.Replace(productBody, `"max_select":1`, `"max_select":2`, 1), 400, admin), &optionError)
+	if !strings.Contains(optionError.Fields["options[0]"], "max_select") {
+		t.Fatal("invalid option did not identify the affected field")
+	}
 	h.call("POST", "/admin/products", strings.Replace(productBody, `"base_price_paise":6500`, `"base_price_paise":-1`, 1), 400, admin)
-	h.call("POST", "/admin/products", strings.Replace(productBody, `"base_price_paise":6500,`, "", 1), 400, admin)
+	var priceError struct{ Fields map[string]string }
+	read(t, h.call("POST", "/admin/products", strings.Replace(productBody, `"base_price_paise":6500,`, "", 1), 400, admin), &priceError)
+	if !strings.Contains(priceError.Fields["base_price_paise"], "paise") {
+		t.Fatal("missing price did not identify the required field")
+	}
 	read(t, h.call("POST", "/admin/products", productBody, 201, admin), &product)
 	publicPath := fmt.Sprintf("/menu/products/%d", product.ID)
 	adminPath := fmt.Sprintf("/admin/products/%d", product.ID)

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -38,9 +39,24 @@ func (a *API) register(c *gin.Context) {
 	}
 	defer func() { <-a.passwords }()
 	user, err := a.auth.Register(c.Request.Context(), input.Name, input.Email, input.Password)
-	if !a.handle(c, err) {
-		c.JSON(201, user)
+	var validation *auth.RegistrationError
+	if errors.As(err, &validation) {
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{
+			"error": "invalid_input", "fields": validation.Fields, "request_id": c.GetString("request_id"),
+		})
+		return
 	}
+	if errors.Is(err, auth.ErrConflict) {
+		c.AbortWithStatusJSON(http.StatusConflict, gin.H{
+			"error": "conflict", "detail": "This email is already registered. Sign in with your existing account.",
+			"request_id": c.GetString("request_id"),
+		})
+		return
+	}
+	if a.handle(c, err) {
+		return
+	}
+	c.JSON(http.StatusCreated, user)
 }
 func (a *API) login(c *gin.Context) {
 	var input loginInput

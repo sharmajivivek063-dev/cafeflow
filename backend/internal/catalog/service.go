@@ -3,9 +3,15 @@ package catalog
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 )
+
+type FieldErrors map[string]string
+
+func (FieldErrors) Error() string { return ErrInvalid.Error() }
+func (FieldErrors) Unwrap() error { return ErrInvalid }
 
 var (
 	ErrInvalid  = errors.New("invalid catalog input")
@@ -101,31 +107,63 @@ func (s *Service) Category(ctx context.Context, admin bool, id int64) (Category,
 }
 func (s *Service) SaveCategory(ctx context.Context, actor Actor, id int64, in CategoryInput) (int64, error) {
 	in.Name = strings.TrimSpace(in.Name)
-	if !validName(in.Name) || in.SortOrder < 0 || in.SortOrder > 1_000_000 {
-		return 0, ErrInvalid
+	fields := FieldErrors{}
+	if !validName(in.Name) {
+		fields["name"] = "Enter a category name between 1 and 100 characters."
+	}
+	if in.SortOrder < 0 || in.SortOrder > 1_000_000 {
+		fields["sort_order"] = "Enter a whole number from 0 to 1000000."
+	}
+	if len(fields) > 0 {
+		return 0, fields
 	}
 	return s.repo.SaveCategory(ctx, actor, id, in)
 }
 func (s *Service) SaveProduct(ctx context.Context, actor Actor, id int64, in ProductInput) (int64, error) {
 	in.Name = strings.TrimSpace(in.Name)
-	if !validName(in.Name) || in.CategoryID < 1 || !validPrice(in.Price) ||
-		utf8.RuneCountInString(in.Description) > 2000 || len(in.Options) > 12 {
-		return 0, ErrInvalid
+	fields := FieldErrors{}
+	if !validName(in.Name) {
+		fields["name"] = "Enter a product name between 1 and 100 characters."
+	}
+	if in.CategoryID < 1 {
+		fields["category_id"] = "Enter the numeric ID of an existing category."
+	}
+	if !validPrice(in.Price) {
+		fields["base_price_paise"] = "Enter an integer price from 0 to 1000000000 paise. For example, 6500 means 65 rupees."
+	}
+	if utf8.RuneCountInString(in.Description) > 2000 {
+		fields["description"] = "Use at most 2000 characters."
+	}
+	if len(in.Options) > 12 {
+		fields["options"] = "Send at most 12 option groups."
+	}
+	if len(fields) > 0 {
+		return 0, fields
 	}
 	for i := range in.Options {
 		opt := &in.Options[i]
 		opt.Name = strings.TrimSpace(opt.Name)
-		if !validName(opt.Name) || opt.Min < 0 || opt.Max < 1 || opt.Min > opt.Max ||
+		path := fmt.Sprintf("options[%d]", i)
+		if !validName(opt.Name) {
+			fields[path+".name"] = "Enter a name between 1 and 100 characters."
+		}
+		if opt.Min < 0 || opt.Max < 1 || opt.Min > opt.Max ||
 			opt.Max > len(opt.Values) || len(opt.Values) > 24 {
-			return 0, ErrInvalid
+			fields[path] = "Send up to 24 values. min_select must be at least 0 and no greater than max_select. max_select must be at least 1 and no greater than the number of values."
 		}
 		for j := range opt.Values {
 			value := &opt.Values[j]
 			value.Name = strings.TrimSpace(value.Name)
-			if !validName(value.Name) || !validPrice(value.Delta) {
-				return 0, ErrInvalid
+			if !validName(value.Name) {
+				fields[fmt.Sprintf("%s.values[%d].name", path, j)] = "Enter a name between 1 and 100 characters."
+			}
+			if !validPrice(value.Delta) {
+				fields[fmt.Sprintf("%s.values[%d].price_delta_paise", path, j)] = "Enter an integer price adjustment from 0 to 1000000000 paise."
 			}
 		}
+	}
+	if len(fields) > 0 {
+		return 0, fields
 	}
 	return s.repo.SaveProduct(ctx, actor, id, in)
 }

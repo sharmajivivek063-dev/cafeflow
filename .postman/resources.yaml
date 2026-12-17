@@ -1,0 +1,9 @@
+# Use this workspace to collaborate
+workspace:
+  id: a51513ad-112e-436f-8107-53f615142b04
+
+localResources:
+  collections:
+    - ../docs/CafeFlow M1
+  specs:
+    - ../docs/openapi.yaml

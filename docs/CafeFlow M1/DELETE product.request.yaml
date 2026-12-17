@@ -1,0 +1,7 @@
+$kind: http-request
+url: "{{base_url}}/admin/products/{{product_id}}"
+method: DELETE
+headers:
+  Origin: "{{origin}}"
+  X-CSRF-Protection: "1"
+order: 21000

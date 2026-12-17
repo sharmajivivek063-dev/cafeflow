@@ -108,7 +108,7 @@ func (a *API) saveProduct(update bool) gin.HandlerFunc {
 			return
 		}
 		if input.Price == nil {
-			fail(c, 400, "invalid_input")
+			a.handle(c, catalog.FieldErrors{"base_price_paise": "Send an integer price in paise. For example, 6500 means 65 rupees."})
 			return
 		}
 		input.ProductInput.Price = *input.Price

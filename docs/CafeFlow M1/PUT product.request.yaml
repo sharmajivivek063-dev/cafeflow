@@ -1,0 +1,19 @@
+$kind: http-request
+description: Replace the selected product. Set category_id and include any option groups you want to keep.
+url: "{{base_url}}/admin/products/{{product_id}}"
+method: PUT
+headers:
+  Origin: "{{origin}}"
+  X-CSRF-Protection: "1"
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "category_id": {{category_id}},
+      "name": "Filter Coffee",
+      "description": "Example item",
+      "base_price_paise": 6500,
+      "is_available": true
+    }
+order: 20000

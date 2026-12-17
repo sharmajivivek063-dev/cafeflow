@@ -1,0 +1,28 @@
+$kind: http-request
+url: "{{base_url}}/admin/products"
+method: POST
+headers:
+  Origin: "{{origin}}"
+  X-CSRF-Protection: "1"
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "category_id": {{category_id}},
+      "name": "Filter Coffee",
+      "description": "Example item",
+      "base_price_paise": 6500,
+      "is_available": true
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.response.code === 201) {
+        const { id } = pm.response.json();
+        if (Number.isSafeInteger(id) && id > 0) {
+          pm.collectionVariables.set('product_id', String(id));
+        }
+      }
+order: 18000

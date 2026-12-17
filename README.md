@@ -1,6 +1,6 @@
 # CafeFlow
 
-Go/Gin and MySQL 8+ backend for one pickup café. The current API supports catalog browsing, admin menu management, customer accounts, and guest sessions. The frontend is a separate client.
+Go/Gin and MySQL 8+ backend for one pickup café. The API supports catalog browsing, admin menu management, customer accounts, guest sessions, server-priced checkout, pickup times, and pending orders with stock reservations. The frontend currently supports public catalog browsing.
 
 ## Local setup
 

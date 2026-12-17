@@ -6,11 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"log"
 	"net/mail"
 	"strings"
 	"time"
 	"unicode/utf8"
-	"log"
+
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -61,6 +62,7 @@ type Service struct {
 	now       func() time.Time
 	dummyHash []byte
 }
+
 // New creates a new authentication service.
 func New(repo Repository, now func() time.Time) (*Service, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(rand.Text()), 12)
@@ -86,6 +88,7 @@ func NormalizeEmail(value string) (string, error) {
 	}
 	return value, nil
 }
+
 // Register registers a new user with the given name, email, and password. It returns the created user or an error if registration fails.
 func (s *Service) Register(ctx context.Context, name, email, password string) (User, error) {
 	email, err := NormalizeEmail(email)
@@ -171,6 +174,22 @@ func (s *Service) Guest(ctx context.Context, old string) (string, error) {
 	}
 	value := token()
 	return value, s.repo.CreateGuest(ctx, digest(value), now.Add(GuestTTL))
+}
+
+// GuestIdentity returns the digest of an active guest session.
+func (s *Service) GuestIdentity(ctx context.Context, value string) ([]byte, error) {
+	if !validToken(value) {
+		return nil, ErrUnauthorized
+	}
+	hash := digest(value)
+	active, err := s.repo.GuestExists(ctx, hash, s.now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	if !active {
+		return nil, ErrUnauthorized
+	}
+	return hash, nil
 }
 
 // token generates a new random token encoded in base64 URL format.

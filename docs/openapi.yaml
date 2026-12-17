@@ -1,11 +1,144 @@
 openapi: "3.1.0"
 info:
   title: "CafeFlow"
-  version: "0.1.0"
-  description: "M1 backend. Prices are integer INR paise. Mutation requests require an allowed Origin in addition to the CSRF header. See api.md for cookie and client setup."
+  version: "0.2.0"
+  description: "Prices are integer INR paise. Mutation requests require an allowed Origin in addition to the CSRF header. See api.md for cookie and client setup."
 servers:
   - url: "/api/v1"
 paths:
+  "/checkout/pickup-times":
+    get:
+      summary: "List available pickup times"
+      responses:
+        "200":
+          description: "Pickup times in cafe local time"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {type: string, format: date-time}
+  "/checkout/quote":
+    post:
+      summary: "Price a cart for pickup"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Cart"}
+      responses:
+        "200":
+          description: "Server-priced quote"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Quote"}
+        "400": {description: "Invalid cart, options, or pickup time"}
+        "409": {description: "Product or stock unavailable"}
+  "/orders":
+    post:
+      summary: "Create a pending pickup order and reserve stock"
+      security:
+        - sessionCookie: []
+        - guestCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateOrder"}
+      responses:
+        "201":
+          description: "Order created"
+          headers:
+            Location:
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Order"}
+        "400": {description: "Invalid checkout or guest contact details"}
+        "401": {description: "Active account or guest session required"}
+        "409": {description: "Price changed, product unavailable, or insufficient stock"}
+  "/orders/{number}":
+    parameters:
+      - $ref: "#/components/parameters/OrderNumber"
+    get:
+      summary: "Get an order owned by the current account or guest session"
+      security:
+        - sessionCookie: []
+        - guestCookie: []
+      responses:
+        "200":
+          description: "Order snapshot"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Order"}
+        "401": {description: "Active account or guest session required"}
+        "404": {description: "Order not found for this session"}
+  "/orders/{number}/cancel":
+    parameters:
+      - $ref: "#/components/parameters/OrderNumber"
+    post:
+      summary: "Cancel an owned pending order and release stock"
+      security:
+        - sessionCookie: []
+        - guestCookie: []
+      responses:
+        "204": {description: "Order cancelled"}
+        "401": {description: "Active account or guest session required"}
+        "404": {description: "Order not found for this session"}
+        "409": {description: "Order can no longer be cancelled"}
+  "/orders/track/{token}":
+    get:
+      summary: "Track pickup using the guest order token"
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: {type: string, pattern: "^[A-Za-z0-9_-]{43}$"}
+      responses:
+        "200":
+          description: "Pickup status"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PickupStatus"}
+        "404": {description: "Tracking token unknown or expired"}
+  "/admin/inventory/{id}":
+    put:
+      summary: "Set free stock for a product"
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [available_qty]
+              properties:
+                available_qty: {type: integer, minimum: 0, maximum: 1000000}
+      responses:
+        "200":
+          description: "Current inventory quantities"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [product_id, available_qty, reserved_qty]
+                properties:
+                  product_id: {type: integer}
+                  available_qty: {type: integer}
+                  reserved_qty: {type: integer}
+        "400": {description: "Invalid product ID or stock quantity"}
+        "401": {description: "Active account session required"}
+        "403": {description: "Admin role required"}
+        "404": {description: "Product not found"}
   "/health/live":
     get:
       summary: "Liveness"
@@ -1125,13 +1258,103 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
 components:
+  parameters:
+    OrderNumber:
+      name: number
+      in: path
+      required: true
+      schema: {type: string, pattern: "^[a-f0-9]{32}$"}
   securitySchemes:
     sessionCookie:
       type: "apiKey"
       in: "cookie"
       name: "__Host-cafeflow_access"
       description: "Local insecure mode uses cafeflow_access."
+    guestCookie:
+      type: apiKey
+      in: cookie
+      name: "__Host-cafeflow_guest"
+      description: "Local insecure mode uses cafeflow_guest."
   schemas:
+    Cart:
+      type: object
+      required: [items, pickup_at]
+      properties:
+        pickup_at: {type: string, format: date-time}
+        items:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: object
+            required: [product_id, quantity]
+            properties:
+              product_id: {type: integer, minimum: 1}
+              quantity: {type: integer, minimum: 1, maximum: 20}
+              option_value_ids:
+                type: array
+                uniqueItems: true
+                maxItems: 288
+                items: {type: integer, minimum: 1}
+    CreateOrder:
+      allOf:
+        - $ref: "#/components/schemas/Cart"
+        - type: object
+          required: [expected_total_paise]
+          properties:
+            expected_total_paise: {type: integer, minimum: 0}
+            guest_name: {type: string, minLength: 1, maxLength: 100, description: "Required for guest orders"}
+            guest_mobile: {type: string, pattern: '^[+]?[0-9]{10,15}$', description: "Required for guest orders"}
+    Quote:
+      type: object
+      required: [items, pickup_at, currency, subtotal_paise, discount_paise, tax_paise, total_paise]
+      properties:
+        pickup_at: {type: string, format: date-time}
+        currency: {const: INR}
+        subtotal_paise: {type: integer, minimum: 0}
+        discount_paise: {type: integer, minimum: 0}
+        tax_paise: {type: integer, minimum: 0}
+        total_paise: {type: integer, minimum: 0}
+        items:
+          type: array
+          items:
+            type: object
+            required: [product_id, name, quantity, options, unit_price_paise, line_total_paise]
+            properties:
+              product_id: {type: integer}
+              name: {type: string}
+              quantity: {type: integer}
+              unit_price_paise: {type: integer}
+              line_total_paise: {type: integer}
+              options:
+                type: array
+                items:
+                  type: object
+                  required: [option_id, option_name, value_id, value_name, price_delta_paise]
+                  properties:
+                    option_id: {type: integer}
+                    option_name: {type: string}
+                    value_id: {type: integer}
+                    value_name: {type: string}
+                    price_delta_paise: {type: integer}
+    PickupStatus:
+      type: object
+      required: [public_order_no, fulfillment_status, payment_status, pickup_at]
+      properties:
+        public_order_no: {type: string, pattern: "^[a-f0-9]{32}$"}
+        fulfillment_status: {enum: [PENDING_PAYMENT, CANCELLED, EXPIRED]}
+        payment_status: {const: PENDING}
+        pickup_at: {type: string, format: date-time}
+    Order:
+      allOf:
+        - $ref: "#/components/schemas/Quote"
+        - $ref: "#/components/schemas/PickupStatus"
+        - type: object
+          required: [created_at, reservation_until]
+          properties:
+            created_at: {type: string, format: date-time}
+            reservation_until: {type: string, format: date-time}
+            tracking_token: {type: string, description: "Returned once when a guest order is created"}
     Error:
       type: "object"
       properties:

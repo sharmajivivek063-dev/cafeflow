@@ -88,20 +88,30 @@ func (r SQLRepository) Product(ctx context.Context, admin bool, id int64) (Produ
 		return Product{}, err
 	}
 	defer tx.Rollback()
+	item, err := ReadProduct(ctx, tx, admin, id, false)
+	if err != nil {
+		return item, err
+	}
+	return item, tx.Commit()
+}
+
+// ReadProduct loads a product and its options in the caller's transaction.
+// Checkout uses a shared lock so menu edits cannot change a product while it is ordered.
+func ReadProduct(ctx context.Context, tx *sql.Tx, admin bool, id int64, lock bool) (Product, error) {
 	query := `
 		SELECT ` + productFields + `
 		FROM products p
 		JOIN categories c ON c.id = p.category_id
 		WHERE p.id = ? AND (? OR (c.is_active = 1 AND p.is_available = 1))`
+	if lock {
+		query += " FOR SHARE"
+	}
 	item, err := scanProduct(tx.QueryRowContext(ctx, query, id, admin))
 	if err != nil {
 		return item, err
 	}
 	item.Options, err = readOptions(ctx, tx, id)
-	if err != nil {
-		return item, err
-	}
-	return item, tx.Commit()
+	return item, err
 }
 
 func readOptions(ctx context.Context, tx *sql.Tx, id int64) ([]Option, error) {

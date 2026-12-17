@@ -18,6 +18,7 @@ import (
 	"cafeflow/internal/auth"
 	"cafeflow/internal/catalog"
 	"cafeflow/internal/httpapi"
+	"cafeflow/internal/orders"
 	"cafeflow/internal/platform/mysql"
 	"cafeflow/migrations"
 	"github.com/gin-gonic/gin"
@@ -49,7 +50,7 @@ func TestMySQLAPI(t *testing.T) {
 	}
 	gin.SetMode(gin.TestMode)
 	api, err := httpapi.New(httpapi.Config{Secure: true, Origins: []string{origin}}, a, catalog.New(catalog.SQLRepository{DB: db}),
-		db.PingContext, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+		orders.New(orders.SQLRepository{DB: db}, time.Now), db.PingContext, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

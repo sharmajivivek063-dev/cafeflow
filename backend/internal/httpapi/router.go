@@ -15,6 +15,7 @@ import (
 
 	"cafeflow/internal/auth"
 	"cafeflow/internal/catalog"
+	"cafeflow/internal/orders"
 
 	"github.com/gin-gonic/gin"
 )
@@ -26,14 +27,15 @@ type Config struct {
 type API struct {
 	auth      *auth.Service
 	catalog   *catalog.Service
+	orders    *orders.Service
 	config    Config
 	log       *slog.Logger
 	passwords chan struct{}
 	accounts  *limiter
 }
 
-func New(cfg Config, a *auth.Service, menu *catalog.Service, ready func(context.Context) error, log *slog.Logger) (*gin.Engine, error) {
-	api := &API{auth: a, catalog: menu, config: cfg, log: log, passwords: make(chan struct{}, 4), accounts: newLimiter(10, 10_000)}
+func New(cfg Config, a *auth.Service, menu *catalog.Service, ordering *orders.Service, ready func(context.Context) error, log *slog.Logger) (*gin.Engine, error) {
+	api := &API{auth: a, catalog: menu, orders: ordering, config: cfg, log: log, passwords: make(chan struct{}, 4), accounts: newLimiter(10, 10_000)}
 	r := gin.New()
 	r.RedirectTrailingSlash = false
 	r.RedirectFixedPath = false
@@ -67,6 +69,14 @@ func New(cfg Config, a *auth.Service, menu *catalog.Service, ready func(context.
 	identity.POST("/logout", api.logout)
 	identity.POST("/guest", api.guest)
 	v.GET("/me", rate(newLimiter(120, 20_000)), api.authenticate(false), func(c *gin.Context) { c.JSON(200, current(c)) })
+	checkout := v.Group("/checkout", rate(newLimiter(90, 20_000)))
+	checkout.GET("/pickup-times", api.pickupTimes)
+	checkout.POST("/quote", api.quote)
+	orderRoutes := v.Group("/orders", rate(newLimiter(60, 20_000)))
+	orderRoutes.GET("/track/:token", api.trackOrder)
+	orderRoutes.POST("", api.orderPrincipal, api.limitOrderCreation(newLimiter(10, 20_000)), api.createOrder)
+	orderRoutes.GET("/:number", api.orderPrincipal, api.getOrder)
+	orderRoutes.POST("/:number/cancel", api.orderPrincipal, api.cancelOrder)
 	admin := v.Group("/admin", rate(newLimiter(120, 20_000)), api.authenticate(true), ratePrincipal(newLimiter(90, 10_000)))
 	admin.GET("/categories", api.categories(true))
 	admin.GET("/categories/:id", api.category)
@@ -78,6 +88,7 @@ func New(cfg Config, a *auth.Service, menu *catalog.Service, ready func(context.
 	admin.POST("/products", api.saveProduct(false))
 	admin.PUT("/products/:id", api.saveProduct(true))
 	admin.DELETE("/products/:id", api.remove(api.catalog.DeleteProduct))
+	admin.PUT("/inventory/:id", api.setStock)
 	return r, nil
 }
 
@@ -172,7 +183,12 @@ func (a *API) handle(c *gin.Context, err error) bool {
 	if err == nil {
 		return false
 	}
+	var fields catalog.FieldErrors
 	switch {
+	case errors.As(err, &fields):
+		c.AbortWithStatusJSON(400, gin.H{
+			"error": "invalid_input", "fields": fields, "request_id": c.GetString("request_id"),
+		})
 	case errors.Is(err, auth.ErrInvalid), errors.Is(err, catalog.ErrInvalid):
 		fail(c, 400, "invalid_input")
 	case errors.Is(err, auth.ErrUnauthorized):
@@ -181,6 +197,18 @@ func (a *API) handle(c *gin.Context, err error) bool {
 		fail(c, 409, "conflict")
 	case errors.Is(err, catalog.ErrMissing):
 		fail(c, 404, "not_found")
+	case errors.Is(err, orders.ErrInvalid):
+		fail(c, 400, "invalid_checkout")
+	case errors.Is(err, orders.ErrMissing):
+		fail(c, 404, "not_found")
+	case errors.Is(err, orders.ErrUnavailable):
+		fail(c, 409, "product_unavailable")
+	case errors.Is(err, orders.ErrStock):
+		fail(c, 409, "insufficient_stock")
+	case errors.Is(err, orders.ErrPriceChanged):
+		fail(c, 409, "price_changed")
+	case errors.Is(err, orders.ErrState):
+		fail(c, 409, "invalid_order_state")
 	default:
 		a.log.Error("request failed", "request_id", c.GetString("request_id"), "error_type", errorType(err))
 		fail(c, 500, "internal_error")

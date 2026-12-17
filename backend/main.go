@@ -14,6 +14,7 @@ import (
 	"cafeflow/internal/catalog"
 	"cafeflow/internal/config"
 	"cafeflow/internal/httpapi"
+	"cafeflow/internal/orders"
 	"cafeflow/internal/platform/mysql"
 	"github.com/gin-gonic/gin"
 )
@@ -42,14 +43,25 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	gin.SetMode(gin.ReleaseMode)
+	ordering := orders.New(orders.SQLRepository{DB: db}, time.Now)
 	router, err := httpapi.New(httpapi.Config{Origins: cfg.Origins, Proxies: cfg.Proxies, Secure: cfg.Secure}, a,
-		catalog.New(catalog.SQLRepository{DB: db}), db.PingContext, log)
+		catalog.New(catalog.SQLRepository{DB: db}), ordering, db.PingContext, log)
 	if err != nil {
 		return err
 	}
 	server := &http.Server{Addr: cfg.Address, Handler: router, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 12 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	done := make(chan error, 1)
+	expiryCtx, stopExpiry := context.WithCancel(ctx)
+	expiryDone := make(chan struct{})
+	go func() {
+		defer close(expiryDone)
+		expireOrders(expiryCtx, ordering, log)
+	}()
+	defer func() {
+		stopExpiry()
+		<-expiryDone
+	}()
 	go func() { done <- server.ListenAndServe() }()
 	log.Info("Starting the CafeFlow API", "address", cfg.Address)
 	select {
@@ -66,4 +78,22 @@ func run(ctx context.Context, log *slog.Logger) error {
 		}
 	}
 	return nil
+}
+
+func expireOrders(ctx context.Context, ordering *orders.Service, log *slog.Logger) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		expiryCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := ordering.Expire(expiryCtx)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			log.Error("could not expire pending orders", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

@@ -98,7 +98,11 @@ func TestMySQLAPI(t *testing.T) {
 		t.Fatal("duplicate registration did not explain the conflict")
 	}
 	h.call("POST", "/auth/login", credentials("x'OR'1'='1@example.test"), 401, nil)
-	if _, err := db.ExecContext(ctx, "UPDATE users SET role='admin' WHERE email=?", adminEmail); err != nil {
+	updateAdminQuery := `
+		UPDATE users
+		SET role = 'admin'
+		WHERE email = ?`
+	if _, err := db.ExecContext(ctx, updateAdminQuery, adminEmail); err != nil {
 		t.Fatal(err)
 	}
 	admin := h.call("POST", "/auth/login", credentials(adminEmail), 200, nil).Result().Cookies()
@@ -118,7 +122,11 @@ func TestMySQLAPI(t *testing.T) {
 	}
 	h.call("GET", "/admin/products", "", 401, nil)
 	h.call("POST", "/admin/categories", `{"name":"Forbidden"}`, 403, customer)
-	if _, err := db.ExecContext(ctx, "UPDATE users SET role='staff' WHERE email=?", customerEmail); err != nil {
+	updateStaffQuery := `
+		UPDATE users
+		SET role = 'staff'
+		WHERE email = ?`
+	if _, err := db.ExecContext(ctx, updateStaffQuery, customerEmail); err != nil {
 		t.Fatal(err)
 	}
 	h.call("GET", "/admin/products", "", 403, customer)
@@ -177,7 +185,12 @@ func TestMySQLAPI(t *testing.T) {
 	h.call("DELETE", categoryPath, "", 204, admin)
 	h.call("GET", publicPath, "", 404, nil)
 	var auditRows int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_logs a JOIN users u ON u.id=a.actor_user_id WHERE u.email=?`, adminEmail).Scan(&auditRows); err != nil || auditRows != 6 {
+	countAuditQuery := `
+		SELECT COUNT(*)
+		FROM audit_logs a
+		JOIN users u ON u.id = a.actor_user_id
+		WHERE u.email = ?`
+	if err := db.QueryRowContext(ctx, countAuditQuery, adminEmail).Scan(&auditRows); err != nil || auditRows != 6 {
 		t.Fatalf("want six successful audited mutations, got %d (%v)", auditRows, err)
 	}
 

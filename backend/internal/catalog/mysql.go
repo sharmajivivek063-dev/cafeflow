@@ -29,9 +29,14 @@ func scanProduct(row scanner) (Product, error) {
 	return p, mapError(err)
 }
 
-//
 func (r SQLRepository) Categories(ctx context.Context, admin bool, p Page) ([]Category, error) {
-	rows, err := r.DB.QueryContext(ctx, "SELECT "+categoryFields+" FROM categories WHERE (? OR is_active=1) ORDER BY sort_order,id LIMIT ? OFFSET ?", admin, p.Limit, p.Offset)
+	query := `
+		SELECT ` + categoryFields + `
+		FROM categories
+		WHERE (? OR is_active = 1)
+		ORDER BY sort_order, id
+		LIMIT ? OFFSET ?`
+	rows, err := r.DB.QueryContext(ctx, query, admin, p.Limit, p.Offset)
 	if err != nil {
 		return nil, err
 	}
@@ -46,14 +51,23 @@ func (r SQLRepository) Categories(ctx context.Context, admin bool, p Page) ([]Ca
 	}
 	return result, rows.Err()
 }
-//
+
 func (r SQLRepository) Category(ctx context.Context, admin bool, id int64) (Category, error) {
-	return scanCategory(r.DB.QueryRowContext(ctx, "SELECT "+categoryFields+" FROM categories WHERE id=? AND (? OR is_active=1)", id, admin))
+	query := `
+		SELECT ` + categoryFields + `
+		FROM categories
+		WHERE id = ? AND (? OR is_active = 1)`
+	return scanCategory(r.DB.QueryRowContext(ctx, query, id, admin))
 }
 func (r SQLRepository) Products(ctx context.Context, admin bool, category int64, p Page) ([]Product, error) {
-	rows, err := r.DB.QueryContext(ctx, "SELECT "+productFields+` FROM products p JOIN categories c ON c.id=p.category_id
- WHERE (? OR (c.is_active=1 AND p.is_available=1)) AND (?=0 OR p.category_id=?)
- ORDER BY p.id LIMIT ? OFFSET ?`, admin, category, category, p.Limit, p.Offset)
+	query := `
+		SELECT ` + productFields + `
+		FROM products p
+		JOIN categories c ON c.id = p.category_id
+		WHERE (? OR (c.is_active = 1 AND p.is_available = 1)) AND (? = 0 OR p.category_id = ?)
+		ORDER BY p.id
+		LIMIT ? OFFSET ?`
+	rows, err := r.DB.QueryContext(ctx, query, admin, category, category, p.Limit, p.Offset)
 	if err != nil {
 		return nil, err
 	}
@@ -74,8 +88,12 @@ func (r SQLRepository) Product(ctx context.Context, admin bool, id int64) (Produ
 		return Product{}, err
 	}
 	defer tx.Rollback()
-	item, err := scanProduct(tx.QueryRowContext(ctx, "SELECT "+productFields+` FROM products p JOIN categories c ON c.id=p.category_id
- WHERE p.id=? AND (? OR (c.is_active=1 AND p.is_available=1))`, id, admin))
+	query := `
+		SELECT ` + productFields + `
+		FROM products p
+		JOIN categories c ON c.id = p.category_id
+		WHERE p.id = ? AND (? OR (c.is_active = 1 AND p.is_available = 1))`
+	item, err := scanProduct(tx.QueryRowContext(ctx, query, id, admin))
 	if err != nil {
 		return item, err
 	}
@@ -87,9 +105,13 @@ func (r SQLRepository) Product(ctx context.Context, admin bool, id int64) (Produ
 }
 
 func readOptions(ctx context.Context, tx *sql.Tx, id int64) ([]Option, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.name,o.min_select,o.max_select,v.id,v.name,v.price_delta_paise
- FROM product_options o JOIN product_option_values v ON v.option_id=o.id
- WHERE o.product_id=? ORDER BY o.id,v.id`, id)
+	query := `
+		SELECT o.id, o.name, o.min_select, o.max_select, v.id, v.name, v.price_delta_paise
+		FROM product_options o
+		JOIN product_option_values v ON v.option_id = o.id
+		WHERE o.product_id = ?
+		ORDER BY o.id, v.id`
+	rows, err := tx.QueryContext(ctx, query, id)
 	if err != nil {
 		return nil, err
 	}
@@ -117,9 +139,16 @@ func (r SQLRepository) SaveCategory(ctx context.Context, a Actor, id int64, in C
 	}
 	defer tx.Rollback()
 	if id == 0 {
-		id, err = insert(ctx, tx, "INSERT INTO categories (name,sort_order,is_active) VALUES (?,?,?)", in.Name, in.SortOrder, in.Active)
+		query := `
+			INSERT INTO categories (name, sort_order, is_active)
+			VALUES (?, ?, ?)`
+		id, err = insert(ctx, tx, query, in.Name, in.SortOrder, in.Active)
 	} else {
-		err = change(ctx, tx, "UPDATE categories SET name=?,sort_order=?,is_active=? WHERE id=?", in.Name, in.SortOrder, in.Active, id)
+		query := `
+			UPDATE categories
+			SET name = ?, sort_order = ?, is_active = ?
+			WHERE id = ?`
+		err = change(ctx, tx, query, in.Name, in.SortOrder, in.Active, id)
 	}
 	if err != nil {
 		return 0, err
@@ -134,25 +163,40 @@ func (r SQLRepository) SaveProduct(ctx context.Context, a Actor, id int64, in Pr
 	}
 	defer tx.Rollback()
 	if id == 0 {
-		id, err = insert(ctx, tx, `INSERT INTO products (category_id,name,description,base_price_paise,is_available)
-   VALUES (?,?,?,?,?)`, in.CategoryID, in.Name, in.Description, in.Price, in.Available)
+		query := `
+			INSERT INTO products (category_id, name, description, base_price_paise, is_available)
+			VALUES (?, ?, ?, ?, ?)`
+		id, err = insert(ctx, tx, query, in.CategoryID, in.Name, in.Description, in.Price, in.Available)
 	} else {
-		err = change(ctx, tx, `UPDATE products SET category_id=?,name=?,description=?,base_price_paise=?,is_available=? WHERE id=?`,
+		query := `
+			UPDATE products
+			SET category_id = ?, name = ?, description = ?, base_price_paise = ?, is_available = ?
+			WHERE id = ?`
+		err = change(ctx, tx, query,
 			in.CategoryID, in.Name, in.Description, in.Price, in.Available, id)
 		if err == nil {
-			_, err = tx.ExecContext(ctx, "DELETE FROM product_options WHERE product_id=?", id)
+			deleteOptionsQuery := `
+				DELETE FROM product_options
+				WHERE product_id = ?`
+			_, err = tx.ExecContext(ctx, deleteOptionsQuery, id)
 		}
 	}
 	if err != nil {
 		return 0, err
 	}
 	for _, o := range in.Options {
-		optionID, err := insert(ctx, tx, "INSERT INTO product_options (product_id,name,min_select,max_select) VALUES (?,?,?,?)", id, o.Name, o.Min, o.Max)
+		optionQuery := `
+			INSERT INTO product_options (product_id, name, min_select, max_select)
+			VALUES (?, ?, ?, ?)`
+		optionID, err := insert(ctx, tx, optionQuery, id, o.Name, o.Min, o.Max)
 		if err != nil {
 			return 0, err
 		}
 		for _, v := range o.Values {
-			if _, err = insert(ctx, tx, "INSERT INTO product_option_values (option_id,name,price_delta_paise) VALUES (?,?,?)", optionID, v.Name, v.Delta); err != nil {
+			valueQuery := `
+				INSERT INTO product_option_values (option_id, name, price_delta_paise)
+				VALUES (?, ?, ?)`
+			if _, err = insert(ctx, tx, valueQuery, optionID, v.Name, v.Delta); err != nil {
 				return 0, err
 			}
 		}
@@ -160,10 +204,16 @@ func (r SQLRepository) SaveProduct(ctx context.Context, a Actor, id int64, in Pr
 	return id, commitAudit(ctx, tx, a, "save", "product", id)
 }
 func (r SQLRepository) DeleteCategory(ctx context.Context, a Actor, id int64) error {
-	return r.remove(ctx, a, id, "category", "DELETE FROM categories WHERE id=?")
+	query := `
+		DELETE FROM categories
+		WHERE id = ?`
+	return r.remove(ctx, a, id, "category", query)
 }
 func (r SQLRepository) DeleteProduct(ctx context.Context, a Actor, id int64) error {
-	return r.remove(ctx, a, id, "product", "DELETE FROM products WHERE id=?")
+	query := `
+		DELETE FROM products
+		WHERE id = ?`
+	return r.remove(ctx, a, id, "product", query)
 }
 func (r SQLRepository) remove(ctx context.Context, a Actor, id int64, entity, query string) error {
 	tx, err := r.DB.BeginTx(ctx, nil)
@@ -177,7 +227,10 @@ func (r SQLRepository) remove(ctx context.Context, a Actor, id int64, entity, qu
 	return commitAudit(ctx, tx, a, "delete", entity, id)
 }
 func commitAudit(ctx context.Context, tx *sql.Tx, a Actor, action, entity string, id int64) error {
-	_, err := tx.ExecContext(ctx, "INSERT INTO audit_logs (actor_user_id,action,entity_type,entity_id,request_id) VALUES (?,?,?,?,?)",
+	query := `
+		INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, request_id)
+		VALUES (?, ?, ?, ?, ?)`
+	_, err := tx.ExecContext(ctx, query,
 		a.UserID, action, entity, id, a.RequestID)
 	if err != nil {
 		return err
